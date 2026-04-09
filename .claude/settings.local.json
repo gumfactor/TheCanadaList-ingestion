@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:toys.hape.com)",
+      "WebFetch(domain:senokot.com)",
+      "WebFetch(domain:www.urbanspa.ca)"
+    ]
+  }
+}
