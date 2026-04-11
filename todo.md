@@ -12,7 +12,7 @@
 
 ## Phase 1.5
 
-- [ ] Run Gemma 4 locally — download model weights and switch from HF API to local inference.
+- [ ] Run Gemma 4 locally — download model weights and switch from HF API to local inference. Candidate variants: 12B (fits in ~8GB VRAM with 4-bit quantization) or the MoE variant (large total params but low active params — potentially best quality-per-watt on a laptop). Use GGUF quantized weights via llama.cpp or Ollama (original `run_agents.py` already used Ollama so infrastructure is partially in place).
 
 ## Phase 2
 
