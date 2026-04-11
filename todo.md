@@ -13,5 +13,6 @@
 
 - [ ] Give assessor agents web search capability so answers are grounded in real sources rather than training data, eliminating hallucinated URLs in the Source field.
 - [ ] Implement concurrent product processing (currently sequential with a 9s sleep per product) with per-worker rate limiting to dramatically reduce total pipeline runtime.
+- [ ] Address GitHub Actions 6-hour job limit — at current throughput, runs of 25K+ products will exceed this. Options: self-hosted runner, chained workflow runs, or local execution.
 
 - [ ] Add a "Foreign Franchise" field to the agent assessment output and incorporate the franchise scoring adjustment (−2 points for foreign-owned franchises) per the official Canada List scoring criteria.
