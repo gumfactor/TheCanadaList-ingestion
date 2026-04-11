@@ -7,6 +7,7 @@
 - [ ] Replace the hardcoded `HF_API_KEY` in `run_agents.py` with `os.environ.get("HF_API_KEY")` to avoid credential exposure.
 - [ ] Remove all automated conflict resolution logic — conflicting products should be flagged for human review only, with no auto-resolved final values written.
 - [ ] Replace hardcoded column indices in `run_agents.py` (currently `row[14]`, `row[7]`, `row[2]`) with dynamic header row lookup by column name, so spreadsheet changes don't silently map to wrong fields.
+- [ ] Replace Excel output entirely with CSV — process and append one product at a time to a single master CSV, eliminating batching logic, `merge_batches.py`, and the `openpyxl` dependency.
 
 ## Phase 2
 
