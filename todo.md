@@ -11,5 +11,6 @@
 ## Phase 2
 
 - [ ] Give assessor agents web search capability so answers are grounded in real sources rather than training data, eliminating hallucinated URLs in the Source field.
+- [ ] Implement concurrent product processing (currently sequential with a 9s sleep per product) with per-worker rate limiting to dramatically reduce total pipeline runtime.
 
 - [ ] Add a "Foreign Franchise" field to the agent assessment output and incorporate the franchise scoring adjustment (−2 points for foreign-owned franchises) per the official Canada List scoring criteria.
