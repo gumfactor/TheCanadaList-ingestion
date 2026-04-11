@@ -1,4 +1,10 @@
 # TODO
 
+## Phase 1
+
 - [ ] Use two different models for Pipeline 1 and Pipeline 2 (e.g. Qwen for Agent 1, Llama for Agent 3) to improve epistemic independence between the pipelines.
 - [ ] Replace the current scoring rubric (+5 ownership, +5 manufacturing) with the official Canada List scoring methodology.
+
+## Phase 2
+
+- [ ] Add a "Foreign Franchise" field to the agent assessment output and incorporate the franchise scoring adjustment (−2 points for foreign-owned franchises) per the official Canada List scoring criteria.
