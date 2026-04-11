@@ -2,8 +2,8 @@
 
 ## Phase 1
 
-- [ ] **[TOP PRIORITY]** Switch to Gemma 4 as one or both assessor models via HF API, replacing Qwen2.5-72B-Instruct.
-- [ ] Use two different models for Pipeline 1 and Pipeline 2 (e.g. Gemma 4 for Agent 1, Llama for Agent 3) to improve epistemic independence between the pipelines.
+- [ ] **[TOP PRIORITY]** Test Gemini Flash and Gemma 4 as assessor models — evaluate output quality, API availability, and rate limits before committing to a final model pairing.
+- [ ] Use two different models for Pipeline 1 and Pipeline 2 (e.g. Gemini Flash for Agent 1, Gemma 4 for Agent 3) to improve epistemic independence between the pipelines.
 - [ ] Replace the current scoring rubric (+5 ownership, +5 manufacturing) with the official Canada List scoring methodology.
 - [ ] Replace the hardcoded `HF_API_KEY` in `run_agents.py` with `os.environ.get("HF_API_KEY")` to avoid credential exposure.
 - [ ] Remove all automated conflict resolution logic — conflicting products should be flagged for human review only, with no auto-resolved final values written.
