@@ -8,15 +8,20 @@ import time
 import xml.etree.ElementTree as ET
 from typing import Dict, Any, Iterator, List, Tuple
 from zipfile import ZipFile
-from openpyxl.styles import Font, PatternFill, Alignment
-from openpyxl.utils import get_column_letter
-import openpyxl
 
 HF_API_KEY = os.environ.get("HF_API_KEY")
 XLSX_MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 XLSX_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 XML_NAMESPACES = {"a": XLSX_MAIN_NS}
+OUTPUT_FILE = "Well.ca_ProductList_Scored.csv"
+RESULT_FIELDNAMES = [
+    "id", "brand", "name",
+    "p1_parent", "p1_ownership", "p1_manufacturing", "p1_score", "p1_notes", "p1_source",
+    "p2_parent", "p2_ownership", "p2_manufacturing", "p2_score", "p2_notes", "p2_source",
+    "independence_check", "conflicts",
+    "final_parent", "final_ownership", "final_manufacturing", "final_canada_score",
+]
 
 # --- Removed Mock AI to allow authentic API failures ---
 
@@ -196,94 +201,6 @@ def load_products(file_path: str, batch_num: int, batch_size: int) -> Tuple[List
 
     return products, start_index, end_index
 
-def write_excel(rows, batch_num, start_idx, end_idx):
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = f"Batch {batch_num} - Scored"
-
-    headers = [
-        'ID', 'Brand', 'Name',
-        'P1 Parent', 'P1 Ownership', 'P1 Manufacturing', 'P1 Score', 'P1 Notes', 'P1 Source',
-        'P2 Parent', 'P2 Ownership', 'P2 Manufacturing', 'P2 Score', 'P2 Notes', 'P2 Source',
-        'Independence Check', 'Conflicts',
-        'Final Parent', 'Final Ownership', 'Final Manufacturing', 'Final Canada Score'
-    ]
-    keys = [
-        'id', 'brand', 'name',
-        'p1_parent', 'p1_ownership', 'p1_manufacturing', 'p1_score', 'p1_notes', 'p1_source',
-        'p2_parent', 'p2_ownership', 'p2_manufacturing', 'p2_score', 'p2_notes', 'p2_source',
-        'independence_check', 'conflicts',
-        'final_parent', 'final_ownership', 'final_manufacturing', 'final_canada_score'
-    ]
-
-    hdr_fill = PatternFill("solid", fgColor="1F4E79")
-    hdr_font = Font(bold=True, color="FFFFFF", size=10)
-    conflict_fill = PatternFill("solid", fgColor="FFD966")
-    nonindep_fill = PatternFill("solid", fgColor="FF7043")
-    verified_fill = PatternFill("solid", fgColor="E2EFDA")
-
-    for ci, h in enumerate(headers, 1):
-        c = ws.cell(row=1, column=ci, value=h)
-        c.font = hdr_font; c.fill = hdr_fill
-        c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-
-    col_widths = [5,18,30, 22,14,16,9,40,30, 22,14,16,9,40,30, 14,35, 22,14,16,14]
-    for ci, w in enumerate(col_widths, 1):
-        ws.column_dimensions[get_column_letter(ci)].width = w
-    ws.row_dimensions[1].height = 30
-
-    source_cols = {keys.index('p1_source') + 1, keys.index('p2_source') + 1}
-    score_col = keys.index('final_canada_score') + 1
-
-    for ri, row in enumerate(rows, 2):
-        indep = row['independence_check']
-        conf = row['conflicts']
-        for ci, k in enumerate(keys, 1):
-            val = row[k]
-            c = ws.cell(row=ri, column=ci, value=val)
-            c.alignment = Alignment(vertical='center', wrap_text=True)
-            if indep == 'Fail': c.fill = nonindep_fill
-            elif 'Conflict' in conf: c.fill = conflict_fill
-            else: c.fill = verified_fill
-        # Score cell colouring
-        sc = ws.cell(row=ri, column=score_col)
-        sc.font = Font(bold=True)
-        s = row['final_canada_score']
-        if s == 10: sc.fill = PatternFill("solid", fgColor="70AD47")
-        elif s == 5: sc.fill = PatternFill("solid", fgColor="FFD966")
-        else: sc.fill = PatternFill("solid", fgColor="FFDDC1")
-        ws.row_dimensions[ri].height = 50
-
-    ws.freeze_panes = "A2"
-
-    # Summary sheet
-    ws2 = wb.create_sheet("Summary")
-    ws2['A1'] = f"CANADA List — Batch {batch_num} (Products {start_idx}–{end_idx})"
-    ws2['A1'].font = Font(bold=True, size=13, color="1F4E79")
-    ws2.merge_cells('A1:C1')
-    summary = [
-        ("", "", ""),
-        ("Model", "Gemini 2.5 Flash API", ""),
-        ("Total Products", len(rows), ""),
-        ("✅ Verified", sum(1 for r in rows if r['conflicts'] == 'None'), ""),
-        ("⚠️ Conflicts", sum(1 for r in rows if 'Conflict' in r['conflicts']), ""),
-        ("❌ Non-Independent", sum(1 for r in rows if r['independence_check'] == 'Fail'), ""),
-        ("", "", ""),
-        ("Score 10/10", sum(1 for r in rows if r['final_canada_score'] == 10), ""),
-        ("Score 5/10", sum(1 for r in rows if r['final_canada_score'] == 5), ""),
-        ("Score 0/10", sum(1 for r in rows if r['final_canada_score'] == 0), ""),
-    ]
-    for ri, (a, b, c) in enumerate(summary, 2):
-        ws2.cell(row=ri, column=1, value=a)
-        ws2.cell(row=ri, column=2, value=b)
-        ws2.cell(row=ri, column=3, value=c)
-    ws2.column_dimensions['A'].width = 30
-    ws2.column_dimensions['B'].width = 20
-
-    fname = f"Well.ca_ProductList_Scored_Batch{batch_num}.xlsx"
-    wb.save(fname)
-    return fname
-
 # ==========================================
 # AGENT DEFINITIONS
 # ==========================================
@@ -336,23 +253,24 @@ class Agent5_ConflictIdentifier:
     def run(idx: int, product: Dict[str, str], r1: Dict[str, Any], r3: Dict[str, Any]) -> Dict[str, Any]:
         identical_notes = (r1["Notes"].strip().lower() == r3["Notes"].strip().lower())
         indep = "Fail" if identical_notes else "Pass"
-        
         conflicts = []
-        if r1["Ownership"] != r3["Ownership"]: conflicts.append("Ownership")
-        if r1["Manufacturing"] != r3["Manufacturing"]: conflicts.append("Manufacturing")
-        if r1["Score"] != r3["Score"]: conflicts.append("Score")
-        
-        conf_str = "Conflict: " + ", ".join(conflicts) if conflicts else "None"
+        if r1["Parent Company"] != r3["Parent Company"]:
+            conflicts.append("Parent Company")
+        if r1["Ownership"] != r3["Ownership"]:
+            conflicts.append("Ownership")
+        if r1["Manufacturing"] != r3["Manufacturing"]:
+            conflicts.append("Manufacturing")
+        if r1["Score"] != r3["Score"]:
+            conflicts.append("Score")
+
+        conflict_messages = []
+        if conflicts:
+            conflict_messages.append("Conflict: " + ", ".join(conflicts))
         if identical_notes:
-            conf_str = "Non-Independent"
-            
-        def resolve(v1, v2):
-            if v1 == v2: return v1
-            for v in [v1, v2]:
-                if v.lower() not in ("unknown", ""): return v
-            return f"CONFLICT ({v1} vs {v2})"
-            
-        final_s = r1["Score"] if "Conflict" not in conf_str else min(r1["Score"], r3["Score"])
+            conflict_messages.append("Non-Independent")
+
+        review_required = bool(conflicts) or identical_notes
+        conf_str = "; ".join(conflict_messages) if conflict_messages else "None"
         
         return {
             'id': idx, 
@@ -365,10 +283,10 @@ class Agent5_ConflictIdentifier:
             'p2_manufacturing': r3["Manufacturing"], 'p2_score': r3["Score"], 'p2_notes': r3["Notes"],
             'p2_source': r3.get('Source', ''),
             'independence_check': indep, 'conflicts': conf_str,
-            'final_parent': resolve(r1['Parent Company'], r3['Parent Company']),
-            'final_ownership': resolve(r1['Ownership'], r3['Ownership']),
-            'final_manufacturing': resolve(r1['Manufacturing'], r3['Manufacturing']),
-            'final_canada_score': final_s
+            'final_parent': '' if review_required else r1['Parent Company'],
+            'final_ownership': '' if review_required else r1['Ownership'],
+            'final_manufacturing': '' if review_required else r1['Manufacturing'],
+            'final_canada_score': '' if review_required else r1['Score']
         }
 
 class Agent6_Supervisor:
@@ -383,9 +301,9 @@ class Agent6_Supervisor:
 
     @staticmethod
     def save_to_csv(filename: str, row_dict: Dict[str, Any]):
-        file_exists = os.path.isfile(filename)
+        file_exists = os.path.isfile(filename) and os.path.getsize(filename) > 0
         with open(filename, mode='a', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=row_dict.keys())
+            writer = csv.DictWriter(f, fieldnames=RESULT_FIELDNAMES)
             if not file_exists:
                 writer.writeheader()
             writer.writerow(row_dict)
@@ -410,12 +328,6 @@ def main(batch_num=1, batch_size=100):
     if not HF_API_KEY:
         print("[Supervisor] Error: HF_API_KEY environment variable is not set.")
         exit(1)
-
-    try:
-        import openpyxl
-    except ImportError:
-        print("[Supervisor] Error: openpyxl is not installed.")
-        exit(1)
         
     supervisor = Agent6_Supervisor()
     
@@ -435,16 +347,18 @@ def main(batch_num=1, batch_size=100):
         print("[Supervisor] No products found in this batch.")
         return
 
-    results = []
+    review_required_count = 0
     for i, product in enumerate(products):
         global_id = start_idx + i
         res = supervisor.orchestrate(global_id, product)
-        results.append(res)
+        supervisor.save_to_csv(OUTPUT_FILE, res)
+        if res['conflicts'] != 'None' or res['independence_check'] == 'Fail':
+            review_required_count += 1
         time.sleep(9)  # Strict 13 RPM Rate limiting to dodge the 15 RPM free tier cap
-        
-    print(f"[Supervisor] Saving Batch {batch_num} Excel workbook...")
-    fname = write_excel(results, batch_num, start_idx, end_idx)
-    print(f"[Supervisor] Done. Saved to {fname}")
+
+    verified_count = len(products) - review_required_count
+    print(f"[Supervisor] Done. Appended {len(products)} products to {OUTPUT_FILE}")
+    print(f"[Supervisor] Verified: {verified_count} | Review required: {review_required_count}")
 
 if __name__ == "__main__":
     batch = int(sys.argv[1]) if len(sys.argv) > 1 else 1
