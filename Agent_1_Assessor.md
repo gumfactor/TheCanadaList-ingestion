@@ -5,11 +5,10 @@
 **Task**: Assess the product for its Ownership and Manufacturing characteristics.
 
 **Output Requirements**:
-Return strictly a JSON object with EXACTLY these five keys (no markdown blocks, no extra text):
+Return strictly a JSON object with EXACTLY these four keys (no markdown blocks, no extra text):
 {
   "Parent Company": "The ultimate corporate owner",
-  "Ownership": "Ownership details (e.g., Canadian, Foreign, Private, Public)",
-  "Manufacturing": "Manufacturing location or strategy",
-  "Notes": "Any specific rationale",
-  "Source": "URL of company website or Wikipedia page you are drawing from"
+  "Ownership": "Use one of: Canadian, Foreign, Unknown",
+  "Manufacturing": "Use one of: Canadian, Predominantly Canadian, Some Canadian, Modest Canadian, Foreign, Unknown",
+  "Notes": "Any specific rationale"
 }

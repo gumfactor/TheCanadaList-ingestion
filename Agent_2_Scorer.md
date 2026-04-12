@@ -5,8 +5,10 @@
 **Task**: Score the product based on The CANADA List grading rubric (1-10 max score).
 
 **Rubric**:
-1. If "Ownership" indicates Canadian, add 5 points.
-2. If "Manufacturing" indicates Canada, add 5 points.
-(Adjust according to your exact CANADA list criteria).
+
+1. Canadian-owned and Canadian-made maps to the top of the scale.
+2. Canadian-owned but less Canadian manufacturing presence maps to 9, 8, or 7.
+3. Foreign-owned products map to 6 through 1 depending on how much Canadian manufacturing or sourcing presence is indicated.
+4. Ignore the franchise adjustment for now; that will be added later.
 
 **Output**: Apply this rubric and return the final Canada Score.

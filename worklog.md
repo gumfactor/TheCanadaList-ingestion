@@ -25,3 +25,10 @@ Ongoing implementation notes. Update this file before each major commit with:
 - Replaced styled Excel batch output with append-only CSV output written one product at a time to Well.ca_ProductList_Scored.csv.
 - Removed merge_batches.py and updated the README to document CSV output and HF_API_KEY setup.
 - Validated conflict handling and CSV writing with a direct Python snippet against the updated code.
+
+### Official scoring and Source removal
+- Replaced the simple +5 ownership / +5 manufacturing rubric with a deterministic 1-10 scorer aligned to the official Canada List scale, excluding franchise adjustments for now.
+- Tightened the assessor output contract so Ownership and Manufacturing use normalized categories the scorer can map consistently.
+- Removed the Source field from runtime outputs, assessor prompt files, and the unified CSV schema.
+- Added validation to block appending to an older CSV file whose header no longer matches the current output schema.
+- Validated representative score mappings and confirmed the new schema no longer emits source columns.

@@ -17,8 +17,8 @@ XML_NAMESPACES = {"a": XLSX_MAIN_NS}
 OUTPUT_FILE = "Well.ca_ProductList_Scored.csv"
 RESULT_FIELDNAMES = [
     "id", "brand", "name",
-    "p1_parent", "p1_ownership", "p1_manufacturing", "p1_score", "p1_notes", "p1_source",
-    "p2_parent", "p2_ownership", "p2_manufacturing", "p2_score", "p2_notes", "p2_source",
+    "p1_parent", "p1_ownership", "p1_manufacturing", "p1_score", "p1_notes",
+    "p2_parent", "p2_ownership", "p2_manufacturing", "p2_score", "p2_notes",
     "independence_check", "conflicts",
     "final_parent", "final_ownership", "final_manufacturing", "final_canada_score",
 ]
@@ -64,13 +64,121 @@ def call_hf(model: str, system_prompt: str, user_prompt: str, product: Dict[str,
     except requests.exceptions.HTTPError as e:
         err_msg = f"HTTP Error: {e.response.status_code}"
         print(f"[{model}] {err_msg}")
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg, "Source": ""}
+        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
     except requests.exceptions.RequestException as e:
         err_msg = f"Failed to connect: {e}"
         print(f"[{model}] {err_msg}")
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg, "Source": ""}
+        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
     except Exception as e:
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": f"Parsing Error: {str(e)}", "Source": ""}
+        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": f"Parsing Error: {str(e)}"}
+
+
+def classify_ownership(ownership: str, parent_company: str, notes: str) -> str:
+    text = " ".join([ownership, parent_company, notes]).lower()
+    if "error" in text:
+        return "error"
+
+    foreign_markers = [
+        "foreign", "american", "u.s.", "usa", "us-owned", "international", "multinational",
+        "german", "french", "british", "uk", "japanese", "swiss", "chinese", "australian",
+        "mexican", "european",
+    ]
+    if "canadian" in text and "foreign-owned" not in text:
+        return "canadian"
+    if any(marker in text for marker in foreign_markers):
+        return "foreign"
+    return "unknown"
+
+
+def classify_manufacturing(manufacturing: str, notes: str) -> str:
+    text = " ".join([manufacturing, notes]).lower()
+    if "error" in text:
+        return "error"
+
+    if any(marker in text for marker in ["predominantly", "primarily", "mostly", "majority"]) and "canad" in text:
+        return "predominantly_canadian"
+
+    some_markers = ["some canadian", "partially", "partly", "mixed", "some materials", "some sourced", "some manufacturing"]
+    if any(marker in text for marker in some_markers) and "canad" in text:
+        return "some_canadian"
+
+    modest_markers = ["co-pack", "copack", "co pack", "limited canadian", "modest", "small amount", "small-scale local"]
+    if any(marker in text for marker in modest_markers) and "canad" in text:
+        return "modest_canadian"
+
+    canadian_markers = ["made in canada", "manufactured in canada", "produced in canada", "canadian made", "canadian-manufactured"]
+    if any(marker in text for marker in canadian_markers):
+        return "canadian"
+
+    if "canadian" in text or "canada" in text:
+        return "some_canadian"
+
+    foreign_markers = ["made abroad", "manufactured abroad", "imported", "made in china", "made in usa", "made in the usa", "foreign"]
+    if any(marker in text for marker in foreign_markers):
+        return "foreign"
+
+    return "unknown"
+
+
+def calculate_canada_score(assessor_output: Dict[str, str]) -> str | int:
+    ownership_class = classify_ownership(
+        assessor_output.get("Ownership", ""),
+        assessor_output.get("Parent Company", ""),
+        assessor_output.get("Notes", ""),
+    )
+    manufacturing_class = classify_manufacturing(
+        assessor_output.get("Manufacturing", ""),
+        assessor_output.get("Notes", ""),
+    )
+
+    if "error" in (ownership_class, manufacturing_class):
+        return ""
+
+    if ownership_class == "canadian":
+        if manufacturing_class == "canadian":
+            return 10
+        if manufacturing_class == "predominantly_canadian":
+            return 9
+        if manufacturing_class == "some_canadian":
+            return 8
+        return 7
+
+    if ownership_class == "foreign":
+        if manufacturing_class == "canadian":
+            return 6
+        if manufacturing_class == "predominantly_canadian":
+            return 5
+        if manufacturing_class == "some_canadian":
+            return 4
+        if manufacturing_class == "modest_canadian":
+            return 3
+        if manufacturing_class == "foreign":
+            return 2
+        return 1
+
+    if manufacturing_class == "canadian":
+        return 5
+    if manufacturing_class == "predominantly_canadian":
+        return 4
+    if manufacturing_class == "some_canadian":
+        return 3
+    if manufacturing_class == "modest_canadian":
+        return 2
+    return 1
+
+
+def validate_output_file(filename: str):
+    if not os.path.isfile(filename) or os.path.getsize(filename) == 0:
+        return
+
+    with open(filename, newline='', encoding='utf-8') as existing_file:
+        reader = csv.reader(existing_file)
+        existing_header = next(reader, None)
+
+    if existing_header != RESULT_FIELDNAMES:
+        raise ValueError(
+            f"Existing output file '{filename}' has an incompatible header. Rename or remove it before rerunning with the new schema."
+        )
 
 
 def excel_ref_to_index(cell_ref: str) -> int:
@@ -220,10 +328,7 @@ class Agent2_Scorer:
     @staticmethod
     def run(assessor_output: Dict[str, str]) -> Dict[str, Any]:
         result = dict(assessor_output)
-        score = 0
-        if "canadian" in result.get("Ownership", "").lower(): score += 5
-        if "canada" in result.get("Manufacturing", "").lower(): score += 5
-        result["Score"] = min(10, score)
+        result["Score"] = calculate_canada_score(result)
         return result
 
 class Agent3_Assessor:
@@ -241,10 +346,7 @@ class Agent4_Scorer:
     @staticmethod
     def run(assessor_output: Dict[str, str]) -> Dict[str, Any]:
         result = dict(assessor_output)
-        score = 0
-        if "canadian" in result.get("Ownership", "").lower(): score += 5
-        if "canada" in result.get("Manufacturing", "").lower(): score += 5
-        result["Score"] = min(10, score)
+        result["Score"] = calculate_canada_score(result)
         return result
 
 class Agent5_ConflictIdentifier:
@@ -278,10 +380,8 @@ class Agent5_ConflictIdentifier:
             'name': product["Product Name"],
             'p1_parent': r1["Parent Company"], 'p1_ownership': r1["Ownership"],
             'p1_manufacturing': r1["Manufacturing"], 'p1_score': r1["Score"], 'p1_notes': r1["Notes"],
-            'p1_source': r1.get('Source', ''),
             'p2_parent': r3["Parent Company"], 'p2_ownership': r3["Ownership"],
             'p2_manufacturing': r3["Manufacturing"], 'p2_score': r3["Score"], 'p2_notes': r3["Notes"],
-            'p2_source': r3.get('Source', ''),
             'independence_check': indep, 'conflicts': conf_str,
             'final_parent': '' if review_required else r1['Parent Company'],
             'final_ownership': '' if review_required else r1['Ownership'],
@@ -301,6 +401,7 @@ class Agent6_Supervisor:
 
     @staticmethod
     def save_to_csv(filename: str, row_dict: Dict[str, Any]):
+        validate_output_file(filename)
         file_exists = os.path.isfile(filename) and os.path.getsize(filename) > 0
         with open(filename, mode='a', newline='', encoding='utf-8') as f:
             writer = csv.DictWriter(f, fieldnames=RESULT_FIELDNAMES)

@@ -16,3 +16,8 @@ Record notable repository changes here. Add an entry for each major commit.
 - Updated run_agents.py to leave final fields blank when assessor pipelines conflict or fail the independence check.
 - Switched output from batch Excel workbooks to append-only CSV output in Well.ca_ProductList_Scored.csv.
 - Removed merge_batches.py and refreshed README.md to match the new CSV-based workflow.
+
+### Official scoring and Source removal
+- Replaced the simplified scoring rubric with a deterministic 1-10 Canada List score mapping, excluding franchise adjustments for now.
+- Removed the Source field from assessor prompts, runtime output rows, and the CSV schema.
+- Added a safety check that stops runs from appending into a CSV file with an outdated header layout.
