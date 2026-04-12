@@ -5,16 +5,25 @@ import concurrent.futures
 import requests
 import sys
 import time
-from typing import Dict, Any, List
+import xml.etree.ElementTree as ET
+from typing import Dict, Any, Iterator, List, Tuple
+from zipfile import ZipFile
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 import openpyxl
 
-HF_API_KEY = "YOUR_HF_API_KEY_HERE"  # Replace with your actual Hugging Face API key
+HF_API_KEY = os.environ.get("HF_API_KEY")
+XLSX_MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+XLSX_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PACKAGE_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+XML_NAMESPACES = {"a": XLSX_MAIN_NS}
 
 # --- Removed Mock AI to allow authentic API failures ---
 
 def call_hf(model: str, system_prompt: str, user_prompt: str, product: Dict[str, str]) -> Dict[str, str]:
+    if not HF_API_KEY:
+        raise RuntimeError("HF_API_KEY environment variable is not set.")
+
     url = "https://router.huggingface.co/v1/chat/completions"
     payload = {
         "model": model,
@@ -57,6 +66,135 @@ def call_hf(model: str, system_prompt: str, user_prompt: str, product: Dict[str,
         return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg, "Source": ""}
     except Exception as e:
         return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": f"Parsing Error: {str(e)}", "Source": ""}
+
+
+def excel_ref_to_index(cell_ref: str) -> int:
+    letters = "".join(char for char in cell_ref if char.isalpha())
+    index = 0
+    for char in letters:
+        index = index * 26 + (ord(char.upper()) - ord("A") + 1)
+    return index - 1
+
+
+def load_shared_strings(zip_file: ZipFile) -> List[str]:
+    if "xl/sharedStrings.xml" not in zip_file.namelist():
+        return []
+
+    root = ET.fromstring(zip_file.read("xl/sharedStrings.xml"))
+    shared_strings = []
+    for string_item in root.findall("a:si", XML_NAMESPACES):
+        value = "".join(node.text or "" for node in string_item.iterfind(".//a:t", XML_NAMESPACES))
+        shared_strings.append(value)
+    return shared_strings
+
+
+def resolve_first_sheet_path(zip_file: ZipFile) -> str:
+    workbook_root = ET.fromstring(zip_file.read("xl/workbook.xml"))
+    first_sheet = workbook_root.find("a:sheets/a:sheet", XML_NAMESPACES)
+    if first_sheet is None:
+        raise ValueError("Workbook does not contain any worksheets.")
+
+    relation_id = first_sheet.attrib.get(f"{{{XLSX_REL_NS}}}id")
+    if not relation_id:
+        raise ValueError("Unable to resolve the first worksheet relationship.")
+
+    relationships_root = ET.fromstring(zip_file.read("xl/_rels/workbook.xml.rels"))
+    for relation in relationships_root.findall(f"{{{PACKAGE_REL_NS}}}Relationship"):
+        if relation.attrib.get("Id") == relation_id:
+            target = relation.attrib["Target"].lstrip("/")
+            return target if target.startswith("xl/") else f"xl/{target}"
+
+    raise ValueError("Unable to locate the first worksheet in the workbook.")
+
+
+def extract_cell_value(cell: ET.Element, shared_strings: List[str]) -> str:
+    cell_type = cell.attrib.get("t")
+    if cell_type == "inlineStr":
+        return "".join(node.text or "" for node in cell.iterfind(".//a:t", XML_NAMESPACES))
+
+    value = cell.find("a:v", XML_NAMESPACES)
+    if value is None or value.text is None:
+        return ""
+
+    raw_value = value.text
+    if cell_type == "s":
+        string_index = int(raw_value)
+        return shared_strings[string_index] if string_index < len(shared_strings) else ""
+    if cell_type == "b":
+        return "TRUE" if raw_value == "1" else "FALSE"
+    return raw_value
+
+
+def iter_sheet_rows(file_path: str) -> Iterator[Dict[int, str]]:
+    with ZipFile(file_path) as zip_file:
+        shared_strings = load_shared_strings(zip_file)
+        sheet_path = resolve_first_sheet_path(zip_file)
+
+        with zip_file.open(sheet_path) as sheet_file:
+            for _, element in ET.iterparse(sheet_file, events=("end",)):
+                if element.tag != f"{{{XLSX_MAIN_NS}}}row":
+                    continue
+
+                row_values = {}
+                for cell in element.findall("a:c", XML_NAMESPACES):
+                    cell_ref = cell.attrib.get("r", "")
+                    if not cell_ref:
+                        continue
+                    row_values[excel_ref_to_index(cell_ref)] = extract_cell_value(cell, shared_strings)
+
+                yield row_values
+                element.clear()
+
+
+def load_products(file_path: str, batch_num: int, batch_size: int) -> Tuple[List[Dict[str, str]], int, int]:
+    rows = iter_sheet_rows(file_path)
+    header_row = next(rows, None)
+    if header_row is None:
+        raise ValueError("Input workbook is empty.")
+
+    headers_by_index = {
+        index: str(value).strip().lower()
+        for index, value in header_row.items()
+        if value is not None and str(value).strip()
+    }
+
+    required_headers = {
+        "Brand Name": "brand",
+        "Category Name": "category",
+        "Product Name": "name",
+    }
+    required_indices = {}
+    missing_headers = []
+    for output_name, expected_header in required_headers.items():
+        matched_index = next(
+            (index for index, header in headers_by_index.items() if header == expected_header),
+            None,
+        )
+        if matched_index is None:
+            missing_headers.append(expected_header)
+            continue
+        required_indices[output_name] = matched_index
+
+    if missing_headers:
+        missing = ", ".join(sorted(missing_headers))
+        raise ValueError(f"Input workbook is missing required column(s): {missing}")
+
+    start_index = (batch_num - 1) * batch_size + 1
+    end_index = start_index + batch_size - 1
+
+    products = []
+    for product_index, row in enumerate(rows, start=1):
+        if product_index < start_index:
+            continue
+        if product_index > end_index:
+            break
+
+        products.append({
+            field_name: str(row.get(column_index, "") or "")
+            for field_name, column_index in required_indices.items()
+        })
+
+    return products, start_index, end_index
 
 def write_excel(rows, batch_num, start_idx, end_idx):
     wb = openpyxl.Workbook()
@@ -269,6 +407,10 @@ class Agent6_Supervisor:
         return result_dict
 
 def main(batch_num=1, batch_size=100):
+    if not HF_API_KEY:
+        print("[Supervisor] Error: HF_API_KEY environment variable is not set.")
+        exit(1)
+
     try:
         import openpyxl
     except ImportError:
@@ -283,25 +425,11 @@ def main(batch_num=1, batch_size=100):
         exit(1)
 
     print(f"[Supervisor] Reading {input_file} Batch {batch_num}...")
-    wb = openpyxl.load_workbook(input_file, read_only=True)
-    ws = wb.active
-    
-    start_row = 2 + (batch_num - 1) * batch_size
-    end_row = start_row + batch_size - 1
-
-    products = []
-    # Values represent: row[2]=Product, row[7]=Category, row[14]=Brand based on run_batch_ollama.py
-    for i, row in enumerate(ws.iter_rows(min_row=2, values_only=True)):
-        global_idx = i + 1
-        if global_idx < (batch_num - 1) * batch_size + 1: continue
-        if global_idx > (batch_num - 1) * batch_size + batch_size: break
-        
-        products.append({
-            'Brand Name': str(row[14]) if row[14] else '', 
-            'Category Name': str(row[7]) if row[7] else '', 
-            'Product Name': str(row[2]) if row[2] else ''
-        })
-    wb.close()
+    try:
+        products, start_idx, end_idx = load_products(input_file, batch_num, batch_size)
+    except ValueError as error:
+        print(f"[Supervisor] Error: {error}")
+        exit(1)
 
     if not products:
         print("[Supervisor] No products found in this batch.")
@@ -309,13 +437,13 @@ def main(batch_num=1, batch_size=100):
 
     results = []
     for i, product in enumerate(products):
-        global_id = start_row - 1 + i
+        global_id = start_idx + i
         res = supervisor.orchestrate(global_id, product)
         results.append(res)
         time.sleep(9)  # Strict 13 RPM Rate limiting to dodge the 15 RPM free tier cap
         
     print(f"[Supervisor] Saving Batch {batch_num} Excel workbook...")
-    fname = write_excel(results, batch_num, start_row - 1, end_row - 1)
+    fname = write_excel(results, batch_num, start_idx, end_idx)
     print(f"[Supervisor] Done. Saved to {fname}")
 
 if __name__ == "__main__":
