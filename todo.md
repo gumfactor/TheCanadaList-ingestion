@@ -3,9 +3,9 @@
 ## Phase 1
 
 - [ ] **[TOP PRIORITY]** Test Gemini Flash and Gemma 4 as assessor models — evaluate output quality, API availability, and rate limits before committing to a final model pairing.
-- [ ] Use two different models for Pipeline 1 and Pipeline 2 (e.g. Gemini Flash for Agent 1, Gemma 4 for Agent 3) to improve epistemic independence between the pipelines.
+- [x] Use two different models for Pipeline 1 and Pipeline 2 (e.g. Gemini Flash for Agent 1, Gemma 4 for Agent 3) to improve epistemic independence between the pipelines.
 - [x] Replace the current scoring rubric (+5 ownership, +5 manufacturing) with the official Canada List scoring methodology.
-- [x] Replace the hardcoded `HF_API_KEY` in `run_agents.py` with `os.environ.get("HF_API_KEY")` to avoid credential exposure.
+- [x] Replace hardcoded model credentials with environment-variable based API key configuration.
 - [x] Remove all automated conflict resolution logic — conflicting products should be flagged for human review only, with no auto-resolved final values written.
 - [x] Replace hardcoded column indices in `run_agents.py` (currently `row[14]`, `row[7]`, `row[2]`) with dynamic header row lookup by column name, so spreadsheet changes don't silently map to wrong fields.
 - [x] Replace Excel output entirely with CSV — process and append one product at a time to a single master CSV, eliminating batching logic, `merge_batches.py`, and the `openpyxl` dependency.

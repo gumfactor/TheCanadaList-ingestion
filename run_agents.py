@@ -9,12 +9,15 @@ import xml.etree.ElementTree as ET
 from typing import Dict, Any, Iterator, List, Tuple
 from zipfile import ZipFile
 
-HF_API_KEY = os.environ.get("HF_API_KEY")
+GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")
 XLSX_MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 XLSX_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 XML_NAMESPACES = {"a": XLSX_MAIN_NS}
 OUTPUT_FILE = "Well.ca_ProductList_Scored.csv"
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+AGENT_1_MODEL = "gemini-2.5-flash-lite"
+AGENT_3_MODEL = "gemini-3.1-flash-lite-preview"
 RESULT_FIELDNAMES = [
     "id", "brand", "name",
     "p1_parent", "p1_ownership", "p1_manufacturing", "p1_score", "p1_notes",
@@ -25,37 +28,60 @@ RESULT_FIELDNAMES = [
 
 # --- Removed Mock AI to allow authentic API failures ---
 
-def call_hf(model: str, system_prompt: str, user_prompt: str, product: Dict[str, str]) -> Dict[str, str]:
-    if not HF_API_KEY:
-        raise RuntimeError("HF_API_KEY environment variable is not set.")
+def extract_gemini_text(response_json: Dict[str, Any]) -> str:
+    candidates = response_json.get("candidates", [])
+    if not candidates:
+        raise ValueError("No candidates returned from Gemini API.")
 
-    url = "https://router.huggingface.co/v1/chat/completions"
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text_chunks = [part.get("text", "") for part in parts if part.get("text")]
+    if not text_chunks:
+        raise ValueError("Gemini API returned no text parts.")
+    return "".join(text_chunks)
+
+
+def call_gemini(model: str, system_prompt: str, user_prompt: str, product: Dict[str, str]) -> Dict[str, str]:
+    if not GOOGLE_API_KEY:
+        raise RuntimeError("GOOGLE_API_KEY or GEMINI_API_KEY environment variable is not set.")
+
+    url = GEMINI_API_URL.format(model=model)
     payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt + "\n\nYou must strictly output valid JSON."},
-            {"role": "user", "content": user_prompt}
+        "systemInstruction": {
+            "parts": [
+                {"text": system_prompt + "\n\nReturn valid JSON only."}
+            ]
+        },
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": user_prompt}
+                ]
+            }
         ],
-        "max_tokens": 500,
-        "temperature": 0.01
+        "generationConfig": {
+            "temperature": 0.1,
+            "maxOutputTokens": 500,
+            "responseMimeType": "application/json"
+        }
     }
     headers = {
-        "Authorization": f"Bearer {HF_API_KEY}",
         "Content-Type": "application/json"
     }
-    
+
     try:
-        response = requests.post(url, json=payload, headers=headers, timeout=120)
+        response = requests.post(
+            url,
+            params={"key": GOOGLE_API_KEY},
+            json=payload,
+            headers=headers,
+            timeout=120,
+        )
         response.raise_for_status()
-        
+
         resp_json = response.json()
-        choices = resp_json.get("choices", [])
-        if not choices:
-            raise ValueError("No choices returned from HF API.")
-            
-        content = choices[0].get("message", {}).get("content", "")
-        
-        # Try finding JSON block
+        content = extract_gemini_text(resp_json)
+
         start_idx = content.find('{')
         end_idx = content.rfind('}')
         if start_idx != -1 and end_idx != -1:
@@ -321,7 +347,7 @@ class Agent1_Assessor:
             
     def run(self, product: Dict[str, str]) -> Dict[str, str]:
         prompt = f"Product to assess:\nBrand Name: {product.get('Brand Name')}\nCategory Name: {product.get('Category Name')}\nProduct Name: {product.get('Product Name')}"
-        return call_hf("Qwen/Qwen2.5-72B-Instruct", self.instructions, prompt, product)
+        return call_gemini(AGENT_1_MODEL, self.instructions, prompt, product)
 
 class Agent2_Scorer:
     """Agent 2 — Scorer: Scores each product using the information from Agent 1 (No AI)"""
@@ -339,7 +365,7 @@ class Agent3_Assessor:
 
     def run(self, product: Dict[str, str]) -> Dict[str, str]:
         prompt = f"Product to assess:\nBrand Name: {product.get('Brand Name')}\nCategory Name: {product.get('Category Name')}\nProduct Name: {product.get('Product Name')}"
-        return call_hf("Qwen/Qwen2.5-72B-Instruct", self.instructions, prompt, product)
+        return call_gemini(AGENT_3_MODEL, self.instructions, prompt, product)
 
 class Agent4_Scorer:
     """Agent 4 — Scorer: Scores each product using the information from Agent 3 (No AI)"""
@@ -426,8 +452,8 @@ class Agent6_Supervisor:
         return result_dict
 
 def main(batch_num=1, batch_size=100):
-    if not HF_API_KEY:
-        print("[Supervisor] Error: HF_API_KEY environment variable is not set.")
+    if not GOOGLE_API_KEY:
+        print("[Supervisor] Error: GOOGLE_API_KEY or GEMINI_API_KEY environment variable is not set.")
         exit(1)
         
     supervisor = Agent6_Supervisor()

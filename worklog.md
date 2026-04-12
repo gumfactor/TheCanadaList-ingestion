@@ -32,3 +32,9 @@ Ongoing implementation notes. Update this file before each major commit with:
 - Removed the Source field from runtime outputs, assessor prompt files, and the unified CSV schema.
 - Added validation to block appending to an older CSV file whose header no longer matches the current output schema.
 - Validated representative score mappings and confirmed the new schema no longer emits source columns.
+
+### Direct Gemini API integration
+- Replaced Hugging Face router usage with direct Google Gemini `generateContent` calls over REST.
+- Switched Agent 1 to `gemini-2.5-flash-lite` and Agent 3 to `gemini-3.1-flash-lite-preview` for assessor independence.
+- Updated README and agent instruction files to document Google AI Studio API key setup and the active model pairing.
+- Validated the Gemini request builder with a mocked `requests.post` call and confirmed JSON-mode generation config is sent.

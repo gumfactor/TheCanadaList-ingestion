@@ -1,6 +1,6 @@
 # The CANADA List - Agentic Assessment Pipeline
 
-This repository contains an autonomous workflow that processes raw product datasets from Well.ca. It uses parallel assessor pipelines via Hugging Face Inference to assess product origins and score manufacturing and ownership structures.
+This repository contains an autonomous workflow that processes raw product datasets from Well.ca. It uses parallel assessor pipelines via the Google Gemini API to assess product origins and score manufacturing and ownership structures.
 
 ## 💻 How to Run Locally
 
@@ -14,19 +14,22 @@ You only need `requests` for the API calls.
 pip3 install requests
 ```
 
-### 2. Configure Token
+### 2. Configure API Key
 
-Set your Hugging Face token in the environment before running the pipeline.
+Set your Google AI Studio Gemini API key in the environment before running the pipeline.
 
 ```bash
-export HF_API_KEY=your_token_here
+export GOOGLE_API_KEY=your_token_here
 ```
 
 On Windows PowerShell:
 
 ```powershell
-$env:HF_API_KEY = "your_token_here"
+$env:GOOGLE_API_KEY = "your_token_here"
 ```
+
+The pipeline currently uses `gemini-2.5-flash-lite` for Agent 1 and `gemini-3.1-flash-lite-preview` for Agent 3.
+You can also set `GEMINI_API_KEY` instead of `GOOGLE_API_KEY`; the script accepts either name.
 
 ### 3. Run the Supervisor
 
@@ -76,8 +79,8 @@ jobs:
     - name: Install Libraries
       run: pip install requests
 
-    - name: Set Hugging Face Token
-      run: echo "HF_API_KEY=${{ secrets.HF_API_KEY }}" >> $GITHUB_ENV
+    - name: Set Gemini API Key
+      run: echo "GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }}" >> $GITHUB_ENV
 
     - name: Fire Parallel Agents (Runs in Cloud!)
       # This loop sequentially processes Batch 1 through 10 smoothly.

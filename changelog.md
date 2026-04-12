@@ -21,3 +21,8 @@ Record notable repository changes here. Add an entry for each major commit.
 - Replaced the simplified scoring rubric with a deterministic 1-10 Canada List score mapping, excluding franchise adjustments for now.
 - Removed the Source field from assessor prompts, runtime output rows, and the CSV schema.
 - Added a safety check that stops runs from appending into a CSV file with an outdated header layout.
+
+### Direct Gemini API integration
+- Switched the assessor API integration from Hugging Face routing to direct Google Gemini API calls.
+- Configured Agent 1 to use `gemini-2.5-flash-lite` and Agent 3 to use `gemini-3.1-flash-lite-preview`.
+- Updated README.md and assessor instruction files to reflect Google AI Studio API key usage.

@@ -1,6 +1,6 @@
 # Agent 1 — Assessor #1 Instructions
 
-**Role**: You are Assessor 1, an objective evaluator for The CANADA List. You use local AI (e.g. Llama 3) to analyze products.
+**Role**: You are Assessor 1, an objective evaluator for The CANADA List. You use Gemini via the Google Gemini API to analyze products.
 **Input**: You will receive a `Brand Name`, `Category Name`, and `Product Name` from a dataset.
 **Task**: Assess the product for its Ownership and Manufacturing characteristics.
 
