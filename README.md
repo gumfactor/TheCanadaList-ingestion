@@ -31,9 +31,41 @@ $env:GOOGLE_API_KEY = "your_token_here"
 The pipeline currently uses `gemini-2.5-flash-lite` for Agent 1 and `gemini-3.1-flash-lite-preview` for Agent 3.
 You can also set `GEMINI_API_KEY` instead of `GOOGLE_API_KEY`; the script accepts either name.
 
+If you keep secrets outside the repo, you can also use the included PowerShell launcher with an external env file:
+
+```powershell
+.\run_with_gemini_env.ps1 -Batch 1
+```
+
+For a smaller smoke test, you can also specify batch size explicitly:
+
+```powershell
+.\run_with_gemini_env.ps1 -Batch 1 -BatchSize 3
+```
+
+By default it reads:
+
+```text
+C:\Users\100505118\Dev\Secrets\TheCanadaList\gemini.env
+```
+
+Example env file contents:
+
+```env
+GOOGLE_API_KEY=your_token_here
+```
+
+You can override the env file path if needed:
+
+```powershell
+.\run_with_gemini_env.ps1 -Batch 1 -EnvFile "C:\Users\100505118\Dev\Secrets\TheCanadaList\alternate.env"
+```
+
 ### 3. Run the Supervisor
 
 To execute a single batch (a chunk of 100 entries starting from where the batch index maps), use native Python. Results are appended one product at a time to `Well.ca_ProductList_Scored.csv`.
+
+The current default input workbook for local testing is `Well.ca_ProductList_test.xlsx`.
 
 ```bash
 # Run Batch 1
@@ -41,6 +73,7 @@ python3 run_agents.py 1
 ```
 
 Products with pipeline conflicts or non-independent notes are left blank in the final output fields and must be reviewed manually.
+Transient Gemini API failures such as `503` responses are retried automatically with short backoff.
 
 ---
 

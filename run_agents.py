@@ -18,6 +18,9 @@ OUTPUT_FILE = "Well.ca_ProductList_Scored.csv"
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 AGENT_1_MODEL = "gemini-2.5-flash-lite"
 AGENT_3_MODEL = "gemini-3.1-flash-lite-preview"
+GEMINI_REQUEST_TIMEOUT_SECONDS = 120
+GEMINI_MAX_RETRIES = 3
+GEMINI_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 RESULT_FIELDNAMES = [
     "id", "brand", "name",
     "p1_parent", "p1_ownership", "p1_manufacturing", "p1_score", "p1_notes",
@@ -69,34 +72,46 @@ def call_gemini(model: str, system_prompt: str, user_prompt: str, product: Dict[
         "Content-Type": "application/json"
     }
 
-    try:
-        response = requests.post(
-            url,
-            params={"key": GOOGLE_API_KEY},
-            json=payload,
-            headers=headers,
-            timeout=120,
-        )
-        response.raise_for_status()
+    for attempt in range(1, GEMINI_MAX_RETRIES + 1):
+        try:
+            response = requests.post(
+                url,
+                params={"key": GOOGLE_API_KEY},
+                json=payload,
+                headers=headers,
+                timeout=GEMINI_REQUEST_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
 
-        resp_json = response.json()
-        content = extract_gemini_text(resp_json)
+            resp_json = response.json()
+            content = extract_gemini_text(resp_json)
 
-        start_idx = content.find('{')
-        end_idx = content.rfind('}')
-        if start_idx != -1 and end_idx != -1:
-            return json.loads(content[start_idx:end_idx+1])
-        return {"Parent Company": "Unknown", "Ownership": "Unknown", "Manufacturing": "Unknown", "Notes": "Failed to parse JSON."}
-    except requests.exceptions.HTTPError as e:
-        err_msg = f"HTTP Error: {e.response.status_code}"
-        print(f"[{model}] {err_msg}")
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
-    except requests.exceptions.RequestException as e:
-        err_msg = f"Failed to connect: {e}"
-        print(f"[{model}] {err_msg}")
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
-    except Exception as e:
-        return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": f"Parsing Error: {str(e)}"}
+            start_idx = content.find('{')
+            end_idx = content.rfind('}')
+            if start_idx != -1 and end_idx != -1:
+                return json.loads(content[start_idx:end_idx+1])
+            return {"Parent Company": "Unknown", "Ownership": "Unknown", "Manufacturing": "Unknown", "Notes": "Failed to parse JSON."}
+        except requests.exceptions.HTTPError as e:
+            status_code = e.response.status_code if e.response is not None else "unknown"
+            err_msg = f"HTTP Error: {status_code}"
+            print(f"[{model}] {err_msg}")
+            if status_code in GEMINI_RETRYABLE_STATUS_CODES and attempt < GEMINI_MAX_RETRIES:
+                backoff_seconds = 5 * attempt
+                print(f"[{model}] Retrying in {backoff_seconds}s (attempt {attempt + 1}/{GEMINI_MAX_RETRIES})")
+                time.sleep(backoff_seconds)
+                continue
+            return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
+        except requests.exceptions.RequestException as e:
+            err_msg = f"Failed to connect: {e}"
+            print(f"[{model}] {err_msg}")
+            if attempt < GEMINI_MAX_RETRIES:
+                backoff_seconds = 5 * attempt
+                print(f"[{model}] Retrying in {backoff_seconds}s (attempt {attempt + 1}/{GEMINI_MAX_RETRIES})")
+                time.sleep(backoff_seconds)
+                continue
+            return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": err_msg}
+        except Exception as e:
+            return {"Parent Company": "ERROR", "Ownership": "ERROR", "Manufacturing": "ERROR", "Notes": f"Parsing Error: {str(e)}"}
 
 
 def classify_ownership(ownership: str, parent_company: str, notes: str) -> str:
@@ -458,7 +473,7 @@ def main(batch_num=1, batch_size=100):
         
     supervisor = Agent6_Supervisor()
     
-    input_file = "Well.ca_ProductList.xlsx"
+    input_file = "Well.ca_ProductList_test.xlsx"
     if not os.path.isfile(input_file):
         print(f"[Supervisor] File '{input_file}' not found.")
         exit(1)
@@ -489,4 +504,5 @@ def main(batch_num=1, batch_size=100):
 
 if __name__ == "__main__":
     batch = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    main(batch_num=batch)
+    batch_size = int(sys.argv[2]) if len(sys.argv) > 2 else 100
+    main(batch_num=batch, batch_size=batch_size)
